@@ -1,5 +1,7 @@
+import { isBinTakenOut } from "./community.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { rackAddress, type RackPosition } from "../../shared/smart-rack.js";
 import { db, createPart, learnPartUnitWeight, assignPart } from "./db.js";
 import { gtin, parseScan, productSchema, scanKey, supplierKey, trustedSupplierUrl, type SupplierProduct } from "./scan-parsers.js";
 
@@ -44,16 +46,18 @@ db.exec(`
  );
  CREATE UNIQUE INDEX IF NOT EXISTS active_goods_in_bin ON goods_in_intakes(bin_id)
    WHERE state IN ('preparing','awaiting_fill','awaiting_confirmation','confirming');
+ CREATE TABLE IF NOT EXISTS virtual_goods_in_receipts (
+   request_key TEXT PRIMARY KEY, data_json TEXT NOT NULL
+ );
  CREATE TABLE IF NOT EXISTS goods_in_audit (id TEXT PRIMARY KEY, data_json TEXT NOT NULL);
 `);
 const json = (row?: Row) => row ? JSON.parse(row.data_json) as Row : null;
 export function part(id: string): Row | undefined { return db.prepare("SELECT * FROM parts WHERE part_id = ?").get(id) as Row | undefined; }
 function item(supplier: string, number: string) { return db.prepare("SELECT * FROM supplier_items WHERE supplier = ? AND part_number = ?").get(supplier, number) as Row | undefined; }
 function alias(key: string) { return db.prepare("SELECT * FROM scan_identifiers WHERE identifier_key = ?").get(key) as Row | undefined; }
-function createComponent(name: string, description = "", product?: SupplierProduct) {
+function createComponent(name: string, description = "") {
   return createPart({ partId: "part-" + randomUUID(), name, description, category: "Other", subcategory: "Other",
     headType: "Not applicable", measurementSystem: "Not applicable", nominalDiameter: "Not applicable", nominalLength: "Not applicable",
-    accuProductCode: product?.supplier === "Accu" ? product.partNumber : "", accuOrderQuantity: product?.packageQuantity ?? 0,
     reorderLevel: 0 }) as Row;
 }
 function saveItem(component: Row, product: Partial<SupplierProduct> & { supplier: SupplierProduct["supplier"]; partNumber: string }) {
@@ -106,7 +110,6 @@ function candidates(raw: string, parsed: ReturnType<typeof parseScan>, products:
   for (const key of identities(raw, parsed)) { const found = alias(key); if (found) ids.add(found.part_id); }
   const checkSupplier = (supplier: string, number: string) => {
     const found = item(supplier, number); if (found) ids.add(found.part_id);
-    if (supplier === "Accu") for (const legacy of db.prepare("SELECT part_id FROM parts WHERE upper(trim(accu_product_code)) = ?").all(number) as Row[]) ids.add(legacy.part_id);
   };
   if (parsed.supplier && parsed.partNumber) checkSupplier(parsed.supplier, parsed.partNumber);
   for (const p of products) {
@@ -131,7 +134,7 @@ export function resolveScan(raw: string, symbology: string) {
     const existing = matches[0];
     const product = products[0] as SupplierProduct | undefined;
     if (!existing && !product) return { status: parsed.confidence === "medium" ? "confirmation_required" : "mapping_required", parsed };
-    const component = existing ?? createComponent(product!.name, product!.description, product);
+    const component = existing ?? createComponent(product!.name, product!.description);
     const itemId = product ? saveItem(component, product) : parsed.supplier && parsed.partNumber ? saveItem(component, parsed as any) : null;
     const keys = new Set([...identities(raw, parsed), ...(product ? [supplierKey(product.supplier, product.partNumber), ...product.gtins.map(code => "gtin:" + gtin(code)!)] : [])]);
     for (const key of keys) saveAlias(key, raw, component.part_id, itemId, parsed.symbology, existing ? "resolved" : "verified_catalogue");
@@ -158,10 +161,6 @@ export function mapScan(input: { raw: string; symbology: string; partId?: string
     if (!component) {
       if (!input.name?.trim()) throw new IntakeError(400, "Enter a component name");
       component = createComponent(input.name.trim(), input.description ?? "");
-      if (parsed.supplier === "Accu" && parsed.partNumber) {
-        db.prepare("UPDATE parts SET accu_product_code=? WHERE part_id=?").run(parsed.partNumber,component.part_id);
-        component = part(component.part_id)!;
-      }
       audit("component_created_manually", { part_id: component.part_id, raw_value: input.raw });
     }
     const supplierReferences = [...products, ...(parsed.supplier && parsed.partNumber ? [{supplier:parsed.supplier,partNumber:parsed.partNumber}] : [])];
@@ -176,13 +175,6 @@ export function mapScan(input: { raw: string; symbology: string; partId?: string
           db.prepare("UPDATE scan_identifiers SET part_id=?,data_json=? WHERE identifier_id=?").run(component.part_id,JSON.stringify(changed),identifier.identifier_id);
           enqueue("scan_identifier",identifier.identifier_id,changed);
           audit("identifier_remapped",{identifier_key:identifier.identifier_key,previous_part_id:identifier.part_id,part_id:component.part_id,reason:input.reason});
-        }
-      }
-      if (reference.supplier === "Accu" && input.remap) {
-        const legacy = db.prepare("SELECT part_id FROM parts WHERE upper(trim(accu_product_code))=? AND part_id<>?").all(reference.partNumber,component.part_id) as Row[];
-        for (const old of legacy) {
-          db.prepare("UPDATE parts SET accu_product_code='' WHERE part_id=?").run(old.part_id);
-          audit("legacy_supplier_reference_remapped",{previous_part_id:old.part_id,part_id:component.part_id,part_number:reference.partNumber,reason:input.reason});
         }
       }
     }
@@ -219,17 +211,26 @@ export function binMeasurement(id: string) {
   if (!bin.measurement_stable || bin.net_weight_grams === null) throw new IntakeError(409, "Wait for a stable bin measurement");
   return bin;
 }
-export function prepareIntake(input: { requestKey: string; partId: string; binId: string; raw: string }) {
+type IntakeInput = { requestKey: string; partId: string; binId: string; raw: string | null };
+
+function intakeComponent(input: IntakeInput) {
+  const component = part(input.partId);
+  if (!component) throw new IntakeError(404, "Component not found");
+  if (input.raw !== null && alias(scanKey(input.raw))?.part_id !== component.part_id) {
+    throw new IntakeError(409, "Resolve the scan to this component before restocking");
+  }
+  return component;
+}
+
+export function prepareIntake(input: IntakeInput) {
   return transaction(() => {
     const previous = json(db.prepare("SELECT * FROM goods_in_intakes WHERE request_key = ?").get(input.requestKey) as Row | undefined);
     if (previous) {
       if (previous.bin_id !== input.binId || previous.part_id !== input.partId || previous.raw_value !== input.raw) throw new IntakeError(409, "Request key already used for another intake");
       return { intake: previous, duplicate: true };
     }
-    const component = part(input.partId);
-    if (!component) throw new IntakeError(404, "Component not found");
-    const known = alias(scanKey(input.raw));
-    if (!known || known.part_id !== component.part_id) throw new IntakeError(409, "Resolve the scan to this component before restocking");
+    const component = intakeComponent(input);
+    if (isBinTakenOut("physical", input.binId)) throw new IntakeError(409, "Return this bin before receiving stock.");
     const bin = binMeasurement(input.binId);
     if (bin.part_id && bin.part_id !== component.part_id) throw new IntakeError(409, "This bin is assigned to another component. Empty and clear it before reuse.");
     if ((!component.weight_calibrated || !bin.part_id) && Math.abs(bin.net_weight_grams) > 0.2) throw new IntakeError(409, "For the first fill, empty and tare the bin before starting");
@@ -275,7 +276,47 @@ export function observeIntakes(binId?: string) {
     saveIntake(intake);
   }
 }
-export function listIntakes() { observeIntakes(); return (db.prepare("SELECT * FROM goods_in_intakes ORDER BY rowid DESC LIMIT 100").all() as Row[]).map(row => json(row)!); }
+export function receiveVirtualIntake(input: IntakeInput & { quantity: number }) {
+  return transaction(() => {
+    const previous = json(db.prepare("SELECT data_json FROM virtual_goods_in_receipts WHERE request_key = ?").get(input.requestKey) as Row | undefined);
+    if (previous) {
+      if (previous.bin_id !== input.binId || previous.part_id !== input.partId || previous.raw_value !== input.raw || previous.quantity_added !== input.quantity) {
+        throw new IntakeError(409, "Request key already used for another intake");
+      }
+      return { intake: previous, duplicate: true };
+    }
+    const component = intakeComponent(input);
+    const position = db.prepare("SELECT bay, shelf, offset FROM virtual_rack_positions WHERE bin_id = ?").get(input.binId) as
+      Pick<RackPosition, "bay" | "shelf" | "offset"> | undefined;
+    if (!position) throw new IntakeError(404, "Virtual bin not found");
+    if (isBinTakenOut("virtual", input.binId)) throw new IntakeError(409, "Return this virtual bin before receiving stock.");
+    const stock = db.prepare("SELECT part_id, quantity FROM virtual_bin_stock WHERE bin_id = ?").get(input.binId) as
+      { part_id: string; quantity: number } | undefined;
+    if (stock && stock.part_id !== input.partId) {
+      throw new IntakeError(409, "This virtual bin is assigned to another component. Clear the assignment before reusing it.");
+    }
+    const quantity = (stock?.quantity ?? 0) + input.quantity;
+    if (quantity > 1_000_000) throw new IntakeError(409, "The simulated count cannot exceed 1,000,000 pieces.");
+    db.prepare(`INSERT INTO virtual_bin_stock (bin_id, part_id, quantity) VALUES (?, ?, ?)
+      ON CONFLICT(bin_id) DO UPDATE SET quantity = excluded.quantity`).run(input.binId, input.partId, quantity);
+    const receivedAt = now();
+    const intake = {
+      intake_id: randomUUID(), bin_id: input.binId, part_id: input.partId, part_name: component.name,
+      raw_value: input.raw, virtual: true, rack_address: rackAddress(position), state: "completed",
+      quantity_added: input.quantity, started_at: receivedAt, completed_at: receivedAt
+    };
+    db.prepare("INSERT INTO virtual_goods_in_receipts (request_key, data_json) VALUES (?, ?)").run(input.requestKey, JSON.stringify(intake));
+    return { intake, duplicate: false };
+  });
+}
+
+export function listIntakes() {
+  observeIntakes();
+  const physical = db.prepare("SELECT data_json FROM goods_in_intakes ORDER BY rowid DESC LIMIT 100").all() as Row[];
+  const virtual = db.prepare("SELECT data_json FROM virtual_goods_in_receipts ORDER BY rowid DESC LIMIT 100").all() as Row[];
+  return [...physical, ...virtual].map(row => json(row)!)
+    .sort((first, second) => second.started_at.localeCompare(first.started_at)).slice(0, 100);
+}
 export function confirmationPlan(id: string, count: number) {
   const intake = getIntake(id);
   if (intake.state === "completed") {
@@ -321,17 +362,6 @@ export function cancelIntake(id: string) {
 export function supplierItems() { return (db.prepare("SELECT * FROM supplier_items").all() as Row[]).map(row => json(row)!); }
 export function scanIdentifiers() { return (db.prepare("SELECT * FROM scan_identifiers").all() as Row[]).map(row => json(row)!); }
 
-// Existing verified Accu fields become supplier records only when their identity is unambiguous.
-transaction(() => {
-  for (const component of db.prepare("SELECT * FROM parts WHERE trim(accu_product_code) <> ''").all() as Row[]) {
-    const number = component.accu_product_code.trim().toUpperCase();
-    if ((db.prepare("SELECT count(*) AS n FROM parts WHERE upper(trim(accu_product_code)) = ?").get(number) as Row).n !== 1 || item("Accu", number)) continue;
-    const itemId = saveItem(component, { supplier: "Accu", partNumber: number, name: component.name, description: component.description });
-    saveAlias(supplierKey("Accu", number), number, component.part_id, itemId, "supplier_code", "legacy_verified_accu");
-    audit("legacy_supplier_migrated", { part_id: component.part_id, supplier: "Accu", part_number: number });
-  }
-});
-
 export function importCompanyCatalogue(input: unknown, ownSiteId: string) {
   const bundle = z.object({ records: z.array(z.record(z.unknown())).max(50000), components: z.array(z.record(z.unknown())).max(50000) }).parse(input);
   let imported = 0;
@@ -363,7 +393,6 @@ export function importCompanyCatalogue(input: unknown, ownSiteId: string) {
         const parsed = productSchema.pick({ supplier: true, partNumber: true }).safeParse(entry);
         if (!parsed.success) continue;
         const match = item(parsed.data.supplier, parsed.data.partNumber); if (match) localIds.add(match.part_id);
-        if (parsed.data.supplier === "Accu") for (const p of db.prepare("SELECT part_id FROM parts WHERE upper(trim(accu_product_code))=?").all(parsed.data.partNumber) as Row[]) localIds.add(p.part_id);
       }
       for (const entry of remoteAliases) {
         if (typeof entry.identifier_key !== "string") continue;

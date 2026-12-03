@@ -341,10 +341,19 @@ export function requestCloudSyncNow() {
   return cloudSyncState();
 }
 
+function registrationUrl() {
+  try {
+    const portal = new URL(cloudConnectionTarget().apiUrl);
+    if (portal.protocol === "https:") return new URL("/#signup", portal).href;
+  } catch { /* Use the default registration page when the portal URL is invalid. */ }
+  return "https://smartwall.e-nano.io/#signup";
+}
+
 export function cloudSyncState() {
   const outbox = syncOutboxSummary();
   const issue = configurationError();
   return {
+    registrationUrl: registrationUrl(),
     available: capabilityEnabled && issue === null,
     masterEnabled: capabilityEnabled,
     enabled: runtimeEnabled,

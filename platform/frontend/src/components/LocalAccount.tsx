@@ -71,7 +71,7 @@ function LoginScreen({ session, onSignedIn }: { session: Session; onSignedIn: (s
           {setupRequired ? <PasswordFields /> : <Form.Item name="password" label="Password" rules={[{ required: true, message: 'Enter your password' }]}><Input.Password autoComplete="current-password" maxLength={256} size="large" /></Form.Item>}
           <Button type="primary" htmlType="submit" block size="large" loading={busy} icon={<ArrowRight size={18} />} iconPlacement="end">{setupRequired ? 'Create account' : 'Sign in'}</Button>
         </Form>
-        <div className="local-auth-footer">Local access to this e-wall. Your e-wall Online account is separate.</div>
+        <div className="local-auth-footer">Sign in with the account created for this Wall.</div>
       </div>
       <span className="local-auth-maker">e-wall by E-Nano</span>
     </section>

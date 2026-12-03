@@ -35,8 +35,6 @@ export const componentSchema = z.object({
   measurementSystem: z.enum(["Metric", "Imperial", "Not applicable"]).default("Not applicable"),
   nominalDiameter: z.string().trim().min(1).max(40).default("Not applicable"),
   nominalLength: z.string().trim().min(1).max(40).default("Not applicable"),
-  accuProductCode: z.string().trim().max(100).default(""),
-  accuOrderQuantity: z.number().int().nonnegative().default(0),
   reorderLevel: z.number().int().nonnegative().default(0),
   unitWeightGrams: z.number().positive().optional(),
   images: componentImagesSchema.default([]),

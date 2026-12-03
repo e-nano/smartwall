@@ -4,6 +4,7 @@ import mqtt, { type MqttClient } from "mqtt";
 import { randomUUID } from "node:crypto";
 import {
   completeCommand,
+  db,
   getBinLabelAssignment,
   listBinLabelAssignmentsForPart,
   recordCommand,
@@ -12,6 +13,7 @@ import {
   upsertTelemetry,
   type JsonRecord
 } from "./db.js";
+import { acknowledgeRackGuide, clearRackActivity, trackRackTelemetry } from "./rack-activity.js";
 import { broadcast } from "./events.js";
 
 const topicRoot = "smartwall/v1";
@@ -152,13 +154,25 @@ export function startMqtt() {
     const binId = match[1]!;
     const channel = match[2]!;
     if (typeof payload.binId !== "string") payload.binId = binId;
-    if (channel === "status") upsertStatus(payload);
+    if (channel === "status") {
+      upsertStatus(payload);
+      if (payload.online === false) clearRackActivity("physical", binId);
+    }
     if (channel === "telemetry") {
-      upsertTelemetry(payload);
+      const movement = upsertTelemetry(payload);
+      trackRackTelemetry(binId, payload, movement?.delta);
       try { observeIntakes(binId); } catch { console.error("[GOODS IN] Could not update intake measurement"); }
       void syncBinLabel(binId, payload);
     }
-    if (channel === "acks") completeCommand(payload);
+    if (channel === "acks") {
+      if (payload.ok === true && typeof payload.commandId === "string") {
+        const guide = db.prepare(`
+          SELECT payload_json FROM commands WHERE command_id=? AND bin_id=? AND command_type='find' AND status='sent'
+        `).get(payload.commandId, binId);
+        if (guide) acknowledgeRackGuide(binId, JSON.parse(String(guide.payload_json)) as JsonRecord);
+      }
+      completeCommand(payload);
+    }
     if (channel === "ota") upsertOtaStatus(payload);
     if (channel === "status" || channel === "telemetry") notifyBinSeen(binId, payload);
     broadcast(channel, payload);
@@ -185,8 +199,14 @@ function publish(topic: string, payload: JsonRecord) {
 export async function sendBinCommand(binId: string, command: string, fields: JsonRecord = {}) {
   const commandId = randomUUID();
   const payload: JsonRecord = { commandId, command, ...fields };
-  await publish(`${topicRoot}/bins/${binId}/commands`, payload);
+  requireClient();
+  // Save the command before a fast bin can acknowledge it.
   recordCommand(commandId, binId, command, payload);
+  try { await publish(`${topicRoot}/bins/${binId}/commands`, payload); }
+  catch (error) {
+    completeCommand({ commandId, ok: false, message: "Could not send command to this bin." });
+    throw error;
+  }
   broadcast("command", { commandId, binId, command, status: "sent" });
   return commandId;
 }

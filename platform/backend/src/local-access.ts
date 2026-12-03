@@ -1,8 +1,9 @@
+import { restoreQueued } from "./restore-storage.js";
 import type { RequestHandler } from 'express';
 import { existsSync } from 'node:fs';
 import { administrator, authenticationRequired, sessionFor, setupCode, watchSession } from './local-auth.js';
 
-export function maintenanceMode() { return !!process.env.MAINTENANCE_FILE && existsSync(process.env.MAINTENANCE_FILE); }
+export function maintenanceMode() { return restoreQueued() || (!!process.env.MAINTENANCE_FILE && existsSync(process.env.MAINTENANCE_FILE)); }
 export function validateLocalAccess() {
   const host = process.env.HTTP_HOST ?? '127.0.0.1';
   if (!administrator() && (process.env.NODE_ENV === 'production' || !['127.0.0.1','::1','localhost'].includes(host)) && setupCode().length < 20)

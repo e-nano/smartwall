@@ -1,474 +1,230 @@
-import { LocalAccountBoundary } from "./components/LocalAccount";
-import { componentCategoryPath } from "./categoryPaths";
-import { GoodsInView } from "./views/GoodsInView";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { App as AntApp, ConfigProvider, Flex, Spin, Typography } from "antd";
-import type { InputRef } from "antd";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, App as AntApp, Button, ConfigProvider, Modal, Popconfirm, Space, Spin, Tag } from "antd";
+import { Box, Boxes, Lightbulb, Package, Radio, ScanLine, Settings as SettingsIcon, ShoppingCart, X } from "lucide-react";
+import { LocalAccountBoundary, LocalAccountMenu } from "./components/LocalAccount";
 import { api, jsonRequest } from "./api";
-import type { Bin, CloudSyncState, Dashboard, Firmware, Part } from "./types";
-import type { FirmwareFormValues, PartFormValues, StockAction, ViewKey } from "./uiTypes";
-import { AppShell } from "./components/AppShell";
-import { AnalysisView } from "./views/AnalysisView";
-import { ComponentsView } from "./views/ComponentsView";
-import { LiveWallView } from "./views/LiveWallView";
-import { OrdersView } from "./views/OrdersView";
-import { StockView } from "./views/StockView";
-import { UpdatesView } from "./views/UpdatesView";
-import { HelpView } from "./views/HelpView";
+import { rackAddress } from "../../shared/smart-rack.js";
+import { Components } from "./community/Components";
+import { Contents } from "./community/Contents";
+import { GoodsInView } from "./community/GoodsIn";
+import { PlacementForm, Rack, RackBinActions, VirtualPlacement } from "./community/Rack";
+import { VirtualContents } from "./community/VirtualContents";
+import { VirtualBinLink } from "./community/VirtualBinLink";
 import { useScannerInput } from "./useScannerInput";
+import { Setup } from "./community/Setup";
+import { Settings } from "./community/Settings";
+import { StockOrders } from "./community/StockOrders";
+import { currentCount, errorMessage, idPath, state, type RackAction, type Run, type WallState } from "./community/model";
+import "./community/community.css";
 
-const { Text } = Typography;
+const views = [
+  { key: "goods-in", label: "Goods in", icon: ScanLine },
+  { key: "wall", label: "Live Wall", icon: Boxes },
+  { key: "stock", label: "Stock", icon: Package },
+  { key: "components", label: "Components", icon: Box },
+  { key: "orders", label: "Orders", icon: ShoppingCart, X },
+  { key: "settings", label: "Settings", icon: SettingsIcon }
+] as const;
+type View = typeof views[number]["key"];
 
-function SmartWallApplication() {
-  const { message, modal } = AntApp.useApp();
-  const [view, setView] = useState<ViewKey>("overview");
-  const [data, setData] = useState<Dashboard | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [query, setQuery] = useState("");
-  const [selectedBins, setSelectedBins] = useState<Set<string>>(new Set());
-  const refreshTimer = useRef<number | null>(null);
-  const searchInput = useRef<InputRef | null>(null);
+function Workspace() {
+  const { message } = AntApp.useApp();
+  const [data, setData] = useState<WallState>();
+  const [error, setError] = useState("");
+  const [view, setView] = useState<View>("wall");
+  const [showSetup, setShowSetup] = useState(false);
+  const [binId, setBinId] = useState<string>();
+  const [virtualId, setVirtualId] = useState<string>();
+  const [dockId, setDockId] = useState<string>();
+  const [creatingVirtual, setCreatingVirtual] = useState(false);
   const [incomingScan, setIncomingScan] = useState<{ raw: string; id: number } | null>(null);
-  const scanSequence = useRef(0);
-  const receiveScan = useCallback((raw: string) => {
-    setIncomingScan({ raw, id: ++scanSequence.current });
+  const scannerSequence = useRef(0);
+  const openScan = useCallback((raw: string) => {
+    setIncomingScan({raw, id: ++scannerSequence.current});
+    setBinId(undefined);
+    setVirtualId(undefined);
+    setDockId(undefined);
     setView("goods-in");
   }, []);
-  useScannerInput(receiveScan);
   const scanHandled = useCallback((id: number) => {
     setIncomingScan(current => current?.id === id ? null : current);
   }, []);
+  useScannerInput(openScan, !!data?.layout.wall.setupComplete && !showSetup);
+  const [lighting, setLighting] = useState(false);
+  const [orderQuantities, setOrderQuantities] = useState<Record<string, number>>({});
+  const refreshNumber = useRef(0);
+  const appliedRefresh = useRef(0);
 
   const refresh = useCallback(async () => {
+    const number = ++refreshNumber.current;
     try {
-      setData(await api<Dashboard>("/api/dashboard"));
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : "Could not load dashboard");
-    } finally {
-      setLoading(false);
+      const next = await state();
+      if (number > appliedRefresh.current) {
+        appliedRefresh.current = number;
+        setData(next);
+      }
+    } catch (failure) {
+      if (number >= appliedRefresh.current) setError(errorMessage(failure));
     }
-  }, [message]);
+  }, []);
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
-
-  useEffect(() => {
-    const stream = new EventSource("/api/stream");
+    const source = new EventSource("/api/stream");
+    let pending: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
-      if (refreshTimer.current !== null) window.clearTimeout(refreshTimer.current);
-      refreshTimer.current = window.setTimeout(() => void refresh(), 180);
+      if (pending) return;
+      pending = setTimeout(() => { pending = undefined; void refresh(); }, 200);
     };
-
-    ["broker", "status", "telemetry", "acks", "ota", "command", "firmware", "automatic-update", "cloud-sync", "goods-in", "parts"].forEach((event) => {
-      stream.addEventListener(event, schedule);
-    });
-
-    return () => {
-      stream.close();
-      if (refreshTimer.current !== null) window.clearTimeout(refreshTimer.current);
-    };
+    for (const event of ["status", "telemetry", "broker", "command", "acks", "parts", "community", "goods-in", "firmware", "ota"]) source.addEventListener(event, schedule);
+    const timer = setInterval(schedule, 7_000);
+    return () => { clearInterval(timer); clearTimeout(pending); source.close(); };
   }, [refresh]);
 
-  useEffect(() => {
-    const refreshCloudSync = async () => {
-      try {
-        const cloudSync = await api<CloudSyncState>("/api/sync/status");
-        setData((current) => current ? { ...current, cloudSync } : current);
-      } catch {
-        // The main dashboard error handling reports connectivity failures.
-      }
-    };
-    const interval = window.setInterval(() => void refreshCloudSync(), 5_000);
-    return () => window.clearInterval(interval);
-  }, []);
+  const run: Run = async (path, method = "POST", input) => {
+    setError("");
+    try { await api(path, jsonRequest(method, input)); await refresh(); }
+    catch (failure) {
+      setError(errorMessage(failure));
+      void message.error(errorMessage(failure));
+      throw failure;
+    }
+  };
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      const target = event.target as HTMLElement;
-      const editing = ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
-      if (event.key === "/" && !editing) {
-        event.preventDefault();
-        searchInput.current?.focus();
-      }
-      if (event.key === "Escape" && document.activeElement === searchInput.current?.input) {
-        setQuery("");
-        searchInput.current?.blur();
-      }
-    };
+  if (!data) return <main className="community-loading">{error
+    ? <><Alert type="error" title={error} /><Button onClick={() => void refresh()}>Try again</Button></>
+    : <Spin size="large" aria-label="Loading your wall" />}</main>;
 
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  if (showSetup || !data.layout.wall.setupComplete) return <Setup data={data} run={run} refresh={refresh} error={error}
+    finish={async () => { await run("/api/community/setup/finish"); setShowSetup(false); setView("wall"); }} />;
 
-  const filteredBins = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle || !data) return data?.bins ?? [];
-    return data.bins.filter((bin) =>
-      [
-        bin.bin_id,
-        bin.part_id,
-        bin.part_name,
-        bin.part_category,
-        bin.part_subcategory,
-        bin.part_head_type,
-        bin.part_measurement_system,
-        bin.part_nominal_diameter,
-        bin.part_nominal_length
-      ].some((value) => value?.toLowerCase().includes(needle))
-    );
-  }, [data, query]);
-
-  const filteredParts = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle || !data) return data?.parts ?? [];
-    return data.parts.filter((part) =>
-      [
-        part.part_id,
-        part.name,
-        part.description,
-        part.category,
-        ...componentCategoryPath(part),
-        part.head_type,
-        part.measurement_system,
-        part.nominal_diameter,
-        part.nominal_length,
-        part.accu_product_code
-      ].some((value) => value?.toLowerCase().includes(needle))
-    );
-  }, [data, query]);
-
-  const command = async (path: string, body: unknown, success: string, method = "POST") => {
+  const { dashboard, layout } = data;
+  const selected = dashboard.bins.find(bin => bin.bin_id === binId);
+  const placement = layout.positions.find(position => position.binId === binId);
+  const virtual = layout.virtualBins.find(position => position.binId === virtualId);
+  const dock = layout.emptyDocks.find(position => position.binId === dockId);
+  const count = selected ? currentCount(selected) : null;
+  const startGuide = async (targetId: string, action: RackAction) => {
+    setLighting(true);
     try {
-      await api(path, jsonRequest(method, body));
-      message.success(success);
-      await refresh();
-      return true;
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : "Command failed");
-      return false;
-    }
+      await run(`/api/bins/${idPath(targetId)}/find`, "POST", {active: true, action, timeoutSeconds: 60});
+      void message.success(action === "find" ? "Find light sent" : "Guidance sent to bin");
+    } catch { /* Reported by run. */ }
+    finally { setLighting(false); }
   };
+  const activeView = views.find(item => item.key === view)!;
+  const closeBin = () => { setBinId(undefined); setVirtualId(undefined); setDockId(undefined); };
+  const inspector = (virtual || selected || dock) && <aside className="community-rack-inspector" aria-label="Bin details">
+    <header>
+      <div>
+        <p className="community-muted">{virtual ? "Virtual bin" : selected ? "Smart bin" : "Empty dock"}</p>
+        <h2>{virtual ? rackAddress(virtual) : selected ? selected.part_name ?? selected.bin_id : dock && rackAddress(dock)}</h2>
+      </div>
+      <Button type="text" icon={<X size={18} />} aria-label="Close bin details" onClick={closeBin} />
+    </header>
+    {virtual && <div className="community-bin-detail" key={virtual.binId}>
+      <VirtualContents bin={virtual} parts={dashboard.parts} run={run}
+        openComponents={() => { closeBin(); setView("components"); }} />
+      <details>
+        <summary>Rack position</summary>
+        <div className="community-inspector-section">
+          <RackBinActions position={virtual} kind="virtual" run={run} onRemoved={closeBin} />
+          {!virtual.takenOut && <VirtualPlacement existing={virtual} layout={layout} run={run} />}
+        </div>
+      </details>
+      {!virtual.takenOut && <details><summary>Link smart bin</summary>
+        <VirtualBinLink position={virtual} kind="virtual" data={data} run={run} onLinked={linked => {
+          closeBin(); setBinId(linked);
+        }} />
+      </details>}
+    </div>}
+    {dock && <div className="community-bin-detail" key={dock.binId}>
+      <VirtualBinLink position={dock} kind="empty" data={data} run={run} onLinked={linked => {
+        closeBin(); setBinId(linked);
+      }} />
+      <Space wrap>
+        <Button onClick={async () => {
+          try {
+            await run(`/api/community/empty-docks/${idPath(dock.binId)}/virtual`);
+            closeBin();
+          } catch { /* Reported by the wall. */ }
+        }}>Add virtual bin here</Button>
+        <Popconfirm title="Remove this empty dock?" onConfirm={async () => {
+          try { await run(`/api/community/empty-docks/${idPath(dock.binId)}`, "DELETE"); closeBin(); }
+          catch { /* Reported by the wall. */ }
+        }}><Button danger>Remove dock</Button></Popconfirm>
+      </Space>
+    </div>}
+    {selected && <div className="community-bin-detail" key={selected.bin_id}>
+      <div className="community-bin-status">
+        <div><span className="community-muted">Live count</span><strong aria-live="polite">{count ?? "—"}</strong></div>
+        <div><Tag color={selected.online ? "green" : undefined}>{selected.online ? "Online" : "Offline"}</Tag><p>{selected.bin_id}</p></div>
+      </div>
+      <Space wrap>
+        <Button icon={<Lightbulb size={16} />} disabled={!selected.online} loading={lighting}
+          onClick={() => void startGuide(selected.bin_id, "find")}>Flash light</Button>
+        <Button disabled={!selected.online || !selected.part_id || lighting}
+          onClick={() => void startGuide(selected.bin_id, "pick")}>Guide pick</Button>
+        <Button disabled={!selected.online || !selected.part_id || lighting}
+          onClick={() => void startGuide(selected.bin_id, "restock")}>Guide restock</Button>
+      </Space>
+      <details open={!placement}>
+        <summary>Rack position {placement && <Tag>{rackAddress(placement)}</Tag>}</summary>
+        <div className="community-inspector-section">
+          {placement && <RackBinActions position={placement} kind="physical" run={run} onRemoved={closeBin} />}
+          {!placement?.takenOut && <PlacementForm bin={selected} layout={layout} run={run} />}
+        </div>
+      </details>
+      <details open={!selected.part_id}>
+        <summary>Bin contents</summary>
+        <div className="community-inspector-section">
+          <Contents bin={selected} parts={dashboard.parts} aiEnabled={data.assistant.configured} onAssigned={refresh} />
+        </div>
+      </details>
+    </div>}
+  </aside>;
+  return <div className="community-app">
+    <aside className="community-side">
+      <div className="community-brand"><span className="community-mark"><Radio size={22} /></span><strong>e-wall</strong></div>
+      <nav aria-label="Main navigation">
+        {views.map(({ key, label, icon: Icon }) => <button key={key} type="button" aria-current={view === key ? "page" : undefined}
+          onClick={() => { setView(key); setError(""); }}><Icon size={19} /><span>{label}</span></button>)}
+      </nav>
+      <a className="community-side-footer" href="https://e-nano.io" target="_blank" rel="noopener noreferrer">
+        <img src="/assets/e-nano-logo.svg" alt="e-nano Robotics" width={128} height={32} />
+        <span>by E-Nano</span>
+      </a>
+    </aside>
+    <main className="community-main">
+      <header className="community-header">
+        <div><p>{layout.wall.name}</p><h1>{activeView.label}</h1></div>
+        <div className="community-header-actions">
+          <span className="community-connection"><i className={dashboard.mqtt.connected ? "is-online" : ""} />{dashboard.summary.online_bins} online / {dashboard.summary.total_bins} bins</span>
+          <LocalAccountMenu />
+        </div>
+      </header>
+      <div className="community-content">
+        {error && <Alert type="error" title={error} showIcon closable onClose={() => setError("")} />}
+        {view === "goods-in" && <GoodsInView bins={dashboard.bins} parts={dashboard.parts} layout={layout} onRefresh={refresh}
+          incomingScan={incomingScan} onScanHandled={scanHandled} />}
+        {view === "wall" && <Rack layout={layout} bins={dashboard.bins} parts={dashboard.parts} openBin={id => { closeBin(); setBinId(id); }} openVirtual={id => { closeBin(); setVirtualId(id); }}
+          openDock={id => { closeBin(); setDockId(id); }} inspector={inspector}
+          addVirtual={() => setCreatingVirtual(true)} run={run} flashBin={(id, kind) =>
+            kind === "virtual" ? run(`/api/community/virtual-bins/${idPath(id)}/find`) : startGuide(id, "find")} />}
+        {(view === "stock" || view === "orders") && <StockOrders key={view} data={data} orders={view === "orders"} run={run} quantities={orderQuantities} setQuantities={setOrderQuantities} />}
+        {view === "components" && <Components parts={dashboard.parts} bins={dashboard.bins} layout={layout} run={run} onAssigned={refresh} />}
+        {view === "settings" && <Settings data={data} run={run} openSetup={() => setShowSetup(true)} />}
+      </div>
+    </main>
+    <Modal title="Add virtual bin" open={creatingVirtual} onCancel={() => setCreatingVirtual(false)} footer={null} destroyOnHidden>
+      <VirtualPlacement layout={layout} run={run} onDone={() => setCreatingVirtual(false)} />
+    </Modal>
 
-  const findBin = (bin: Bin, action: StockAction) => {
-    const label = action === "pick" ? "Guided pick" : action === "restock" ? "Guided restock" : "Find light";
-    void command(
-      `/api/bins/${bin.bin_id}/find`,
-      { active: true, timeoutSeconds: 90, action },
-      `${label} started for ${bin.part_name ?? "this component"}`
-    );
-  };
-
-  const setGroupLights = async (bins: Bin[], active: boolean) => {
-    const onlineBinIds = bins.filter((bin) => bin.online).map((bin) => bin.bin_id);
-    if (onlineBinIds.length === 0) {
-      message.warning("No matching bins are online");
-      return false;
-    }
-    try {
-      await api("/api/bins/lights", jsonRequest("POST", {
-        binIds: onlineBinIds,
-        active,
-        timeoutSeconds: 300
-      }));
-      message.success(
-        active
-          ? `${onlineBinIds.length} matching bin light${onlineBinIds.length === 1 ? "" : "s"} turned on`
-          : "Selection lights stopped"
-      );
-      return true;
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : "Could not control selection lights");
-      return false;
-    }
-  };
-
-  const assign = (bin: Bin, partId: string, initialQuantity?: number) => {
-    void command(
-      `/api/bins/${bin.bin_id}/assign`,
-      initialQuantity === undefined ? { partId } : { partId, initialQuantity },
-      initialQuantity === undefined ? "Component assigned" : `Quantity learned from ${initialQuantity} pieces`
-    );
-  };
-
-  const relearn = (bin: Bin, initialQuantity: number) => {
-    void command(
-      `/api/bins/${bin.bin_id}/relearn-weight`,
-      { initialQuantity },
-      `Quantity recalibrated from ${initialQuantity} pieces`
-    );
-  };
-
-  const emptyBin = (bin: Bin) => {
-    modal.confirm({
-      title: `Empty ${bin.part_name ?? "this stock location"}?`,
-      content: "Remove the physical contents first. The component remains in the catalog.",
-      okText: "Empty stock",
-      okButtonProps: { danger: true, size: "large" },
-      cancelButtonProps: { size: "large" },
-      onOk: () => command(`/api/bins/${bin.bin_id}/empty`, {}, `${bin.part_name ?? "Stock location"} cleared`)
-    });
-  };
-
-  const tareBin = (bin: Bin) => {
-    modal.confirm({
-      title: `Tare ${bin.part_name ?? "this stock location"}?`,
-      content: "Remove everything from the bin, then leave it empty and completely still while the tare measurement runs.",
-      okText: "Start tare",
-      okButtonProps: { size: "large" },
-      cancelButtonProps: { size: "large" },
-      onOk: () => command(
-        `/api/bins/${bin.bin_id}/tare`,
-        {},
-        "Tare started — keep the empty bin still"
-      )
-    });
-  };
-
-  const createPart = (values: PartFormValues) => {
-    return command(
-      "/api/parts",
-      {
-        images: values.images ?? [], sourceSupplier: values.sourceSupplier ?? "", sourceProductCode: values.sourceProductCode ?? "", sourceUrl: values.sourceUrl ?? "",
-        categoryPath: [values.category,values.subcategory,...(values.nestedTypes ?? [])],
-        partId: values.partId,
-        name: values.name,
-        description: values.description ?? "",
-        category: values.category,
-        subcategory: values.subcategory,
-        headType: values.headType,
-        measurementSystem: values.measurementSystem,
-        nominalDiameter: values.nominalDiameter,
-        nominalLength: values.nominalLength,
-        accuProductCode: values.accuProductCode ?? "",
-        accuOrderQuantity: values.accuOrderQuantity ?? 0,
-        reorderLevel: values.reorderLevel
-      },
-      "Component added to the catalog"
-    );
-  };
-
-  const classifyPart = (
-    partId: Part["part_id"],
-    name: string,
-    category: string,
-    subcategory: string,
-    headType: string,
-    measurementSystem: string,
-    nominalDiameter: string,
-    nominalLength: string,
-    accuProductCode: string,
-    accuOrderQuantity: number,
-    categoryPath: string[]
-  ) => {
-    return command(
-      `/api/parts/${encodeURIComponent(partId)}/classification`,
-      {
-        name,
-        category,
-        subcategory,
-        headType,
-        measurementSystem,
-        nominalDiameter,
-        nominalLength,
-        accuProductCode,
-        accuOrderQuantity,
-        categoryPath
-      },
-      "Component classification updated",
-      "PATCH"
-    );
-  };
-
-  const uploadFirmware = async (values: FirmwareFormValues) => {
-    const binary = values.firmware?.[0]?.originFileObj;
-    if (!binary) {
-      message.error("Choose firmware.bin");
-      return false;
-    }
-
-    const body = new FormData();
-    const manifest = values.manifest?.[0]?.originFileObj;
-    if (!manifest) { message.error("Choose the firmware manifest JSON"); return false; }
-    body.append("manifest", await manifest.text());
-    body.append("firmware", binary);
-
-    try {
-      await api<Firmware>("/api/firmware", { method: "POST", body });
-      message.success("Firmware verified and imported");
-      await refresh();
-      return true;
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : "Upload failed");
-      return false;
-    }
-  };
-
-  const deploy = async (firmware: Firmware, all: boolean) => {
-    const onlineSelected = [...selectedBins].filter((id) =>
-      data?.bins.some((bin) => bin.bin_id === id && bin.online)
-    );
-
-    await command(
-      `/api/firmware/${firmware.firmware_id}/deploy`,
-      { target: all ? "all" : "selected", binIds: all ? [] : onlineSelected, force: false },
-      all
-        ? `Rollout of ${firmware.version} to compatible bins started`
-        : `Update sent to ${onlineSelected.length} device${onlineSelected.length === 1 ? "" : "s"}`
-    );
-  };
-
-  const updateCloudSync = async (enabled: boolean) => {
-    const apply = async () => {
-      try {
-        const cloudSync = await api<CloudSyncState>(
-          "/api/sync/settings",
-          jsonRequest("PATCH", { enabled })
-        );
-        setData((current) => current ? { ...current, cloudSync } : current);
-        message.success(enabled ? "Cloud sync enabled" : "Cloud sync paused; local changes remain queued");
-      } catch (error) {
-        message.error(error instanceof Error ? error.message : "Could not update cloud sync");
-        throw error;
-      }
-    };
-
-    if (!enabled) {
-      await apply();
-      return;
-    }
-    modal.confirm({
-      title: "Enable cloud sync?",
-      content: "Parts, bin state, inventory history, firmware metadata, and encrypted SQLite backups will be sent to the configured e-wall cloud project.",
-      okText: "Enable sync",
-      cancelText: "Keep paused",
-      okButtonProps: { size: "large" },
-      cancelButtonProps: { size: "large" },
-      onOk: apply
-    });
-  };
-
-  const syncNow = async () => {
-    try {
-      const cloudSync = await api<CloudSyncState>("/api/sync/run", { method: "POST" });
-      setData((current) => current ? { ...current, cloudSync } : current);
-      message.success("Cloud synchronization started");
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : "Could not start cloud sync");
-    }
-  };
-
-  if (loading || !data) {
-    return (
-      <Flex className="loading-screen" vertical align="center" justify="center" gap={14}>
-        <Spin size="large" />
-        <Text>Connecting to e-wall...</Text>
-      </Flex>
-    );
-  }
-
-  let content: ReactNode;
-  switch (view) {
-    case "goods-in":
-      content = <GoodsInView bins={data.bins} parts={data.parts} onRefresh={refresh} incomingScan={incomingScan} onScanHandled={scanHandled} />;
-      break;
-    case "analysis":
-      content = <AnalysisView data={data} />;
-      break;
-    case "bins":
-      content = (
-        <StockView
-          bins={filteredBins}
-          parts={data.parts}
-          onAction={findBin}
-          onAssign={assign}
-          onEmpty={emptyBin}
-          onRelearn={relearn}
-          onTare={tareBin}
-        />
-      );
-      break;
-    case "catalog":
-      content = <ComponentsView parts={filteredParts} taxonomyParts={data.parts} onCreate={createPart} onClassify={classifyPart} onImages={(partId,images)=>command(`/api/parts/${encodeURIComponent(partId)}/images`,{ images },"Component images saved","PUT")} />;
-      break;
-    case "orders":
-      content = <OrdersView parts={data.parts} onOpenComponents={() => setView("catalog")} />;
-      break;
-    case "updates":
-      content = (
-        <UpdatesView
-          data={data}
-          selectedBins={selectedBins}
-          setSelectedBins={setSelectedBins}
-          onUpload={uploadFirmware}
-          onDeploy={deploy}
-        />
-      );
-      break;
-    case "help":
-      content = <HelpView />;
-      break;
-    default:
-      content = (
-        <LiveWallView
-          bins={data.bins}
-          parts={data.parts}
-          query={query}
-          searchInput={searchInput}
-          onQueryChange={setQuery}
-          onAction={findBin}
-          onAssign={assign}
-          onSetGroupLights={setGroupLights}
-        />
-      );
-  }
-
-  return (
-    <AppShell
-      data={data}
-      view={view}
-      query={query}
-      searchInput={searchInput}
-      onQueryChange={setQuery}
-      onViewChange={setView}
-      onRefresh={() => void refresh()}
-      onCloudSyncChange={(enabled) => void updateCloudSync(enabled)}
-      onCloudSyncNow={() => void syncNow()}
-    >
-      {content}
-    </AppShell>
-  );
+  </div>;
 }
 
 export function App() {
-  return (
-    <ConfigProvider
-      theme={{
-        token: {
-          colorPrimary: "#2563eb",
-          colorSuccess: "#0f766e",
-          colorWarning: "#c96b08",
-          colorError: "#c2413a",
-          colorBgLayout: "#eef2f7",
-          borderRadius: 14,
-          fontSize: 16,
-          fontSizeSM: 14,
-          fontSizeLG: 18,
-          controlHeight: 48,
-          controlHeightLG: 56,
-          fontFamily: "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
-        },
-        components: {
-          Layout: { siderBg: "#111827", headerBg: "#f8fafc" },
-          Menu: { darkItemBg: "#111827", darkItemSelectedBg: "#2563eb", darkItemHoverBg: "#1e293b" },
-          Card: { headerHeight: 64 }
-        }
-      }}
-    >
-      <AntApp>
-        <LocalAccountBoundary><SmartWallApplication /></LocalAccountBoundary>
-      </AntApp>
-    </ConfigProvider>
-  );
+  return <ConfigProvider theme={{token: { colorPrimary: "#2458d6", borderRadius: 8, fontFamily: "Inter, system-ui, sans-serif" }}}>
+    <AntApp><LocalAccountBoundary><Workspace /></LocalAccountBoundary></AntApp>
+  </ConfigProvider>;
 }

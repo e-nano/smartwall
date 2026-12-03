@@ -1,3 +1,4 @@
+import { applyPendingRestore } from "./restore-storage.js";
 import { migrateReleases } from "./release-migration.js";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
@@ -23,7 +24,9 @@ export type FirmwareRecord = {
 const dataDir = resolve(process.env.DATA_DIR ?? "./data");
 mkdirSync(dataDir, { recursive: true });
 
-export const db = new DatabaseSync(resolve(dataDir, "smartwall.db"));
+const databasePath = resolve(dataDir, "smartwall.db");
+export const restoreStatus = await applyPendingRestore(databasePath);
+export const db = new DatabaseSync(databasePath);
 db.exec("PRAGMA journal_mode = WAL");
 db.exec("PRAGMA foreign_keys = ON");
 
@@ -38,8 +41,6 @@ db.exec(`
     measurement_system TEXT NOT NULL DEFAULT 'Not applicable',
     nominal_diameter TEXT NOT NULL DEFAULT 'Not applicable',
     nominal_length TEXT NOT NULL DEFAULT 'Not applicable',
-    accu_product_code TEXT NOT NULL DEFAULT '',
-    accu_order_quantity INTEGER NOT NULL DEFAULT 0 CHECK (accu_order_quantity >= 0),
     unit_weight_grams REAL NOT NULL CHECK (unit_weight_grams > 0),
     weight_calibrated INTEGER NOT NULL DEFAULT 0,
     weight_calibrated_at TEXT,
@@ -189,13 +190,6 @@ if (!partColumns.some((column) => column.name === "nominal_diameter")) {
 if (!partColumns.some((column) => column.name === "nominal_length")) {
   db.exec(`ALTER TABLE parts ADD COLUMN nominal_length TEXT NOT NULL DEFAULT 'Not applicable'`);
 }
-if (!partColumns.some((column) => column.name === "accu_product_code")) {
-  db.exec(`ALTER TABLE parts ADD COLUMN accu_product_code TEXT NOT NULL DEFAULT ''`);
-}
-if (!partColumns.some((column) => column.name === "accu_order_quantity")) {
-  db.exec(`ALTER TABLE parts ADD COLUMN accu_order_quantity INTEGER NOT NULL DEFAULT 0`);
-}
-
 for (const field of ["images_json", "source_supplier", "source_product_code", "source_url"]) {
   if (!partColumns.some(column => column.name === field)) {
     db.exec(`ALTER TABLE parts ADD COLUMN ${field} TEXT NOT NULL DEFAULT '${field === "images_json" ? "[]" : ""}'`);
@@ -233,8 +227,6 @@ db.exec(`
         'measurement_system', NEW.measurement_system,
         'nominal_diameter', NEW.nominal_diameter,
         'nominal_length', NEW.nominal_length,
-        'accu_product_code', NEW.accu_product_code,
-        'accu_order_quantity', NEW.accu_order_quantity,
         'unit_weight_grams', NEW.unit_weight_grams,
         'weight_calibrated', NEW.weight_calibrated,
         'weight_calibrated_at', NEW.weight_calibrated_at,
@@ -264,8 +256,6 @@ db.exec(`
         'measurement_system', NEW.measurement_system,
         'nominal_diameter', NEW.nominal_diameter,
         'nominal_length', NEW.nominal_length,
-        'accu_product_code', NEW.accu_product_code,
-        'accu_order_quantity', NEW.accu_order_quantity,
         'unit_weight_grams', NEW.unit_weight_grams,
         'weight_calibrated', NEW.weight_calibrated,
         'weight_calibrated_at', NEW.weight_calibrated_at,
@@ -376,7 +366,7 @@ const asNullableNumber = (value: unknown): number | null =>
 const asNullableString = (value: unknown): string | null =>
   typeof value === "string" && value.length > 0 ? value : null;
 
-function withImmediateTransaction<T>(work: () => T): T {
+export function withImmediateTransaction<T>(work: () => T): T {
   db.exec("BEGIN IMMEDIATE");
   try {
     const result = work();
@@ -442,8 +432,7 @@ export function seedSyncOutbox() {
         'images_json', images_json, 'source_supplier', source_supplier, 'source_product_code', source_product_code, 'source_url', source_url,
         'category_path_json', category_path_json, 'category', category, 'subcategory', subcategory, 'head_type', head_type,
         'measurement_system', measurement_system, 'nominal_diameter', nominal_diameter,
-        'nominal_length', nominal_length, 'accu_product_code', accu_product_code,
-        'accu_order_quantity', accu_order_quantity, 'unit_weight_grams', unit_weight_grams,
+        'nominal_length', nominal_length, 'unit_weight_grams', unit_weight_grams,
         'weight_calibrated', weight_calibrated, 'weight_calibrated_at', weight_calibrated_at,
         'reorder_level', reorder_level, 'created_at', created_at
       ), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM parts;
@@ -575,9 +564,11 @@ export function listBins() {
   `).all();
 }
 
+const partFields = 'part_id, name, description, category, subcategory, head_type, measurement_system, nominal_diameter, nominal_length, unit_weight_grams, weight_calibrated, weight_calibrated_at, reorder_level, images_json, source_supplier, source_product_code, source_url, category_path_json, created_at'.split(', ');
+
 export function listParts() {
   return db.prepare(`
-    SELECT p.*, COUNT(b.bin_id) AS bin_count,
+    SELECT ${partFields.map(field => "p." + field).join(", ")}, COUNT(b.bin_id) AS bin_count,
            COALESCE(SUM(b.estimated_quantity), 0) AS total_quantity
     FROM parts p
     LEFT JOIN bins b ON b.part_id = p.part_id
@@ -834,8 +825,6 @@ export function createPart(input: {
   measurementSystem: string;
   nominalDiameter: string;
   nominalLength: string;
-  accuProductCode: string;
-  accuOrderQuantity: number;
   unitWeightGrams?: number;
   images?: string[]; sourceSupplier?: string; sourceProductCode?: string; sourceUrl?: string;
   reorderLevel: number;
@@ -846,10 +835,10 @@ export function createPart(input: {
     INSERT INTO parts (
       part_id, name, description, category, subcategory, head_type,
       measurement_system, nominal_diameter, nominal_length,
-      accu_product_code, accu_order_quantity, unit_weight_grams,
+      unit_weight_grams,
       weight_calibrated, weight_calibrated_at, reorder_level, created_at,
       images_json, source_supplier, source_product_code, source_url, category_path_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     input.partId,
     input.name,
@@ -860,15 +849,13 @@ export function createPart(input: {
     input.measurementSystem,
     input.nominalDiameter,
     input.nominalLength,
-    input.accuProductCode,
-    input.accuOrderQuantity,
     input.unitWeightGrams ?? 1.0,
     calibrated ? 1 : 0,
     calibrated ? nowIso() : null,
     input.reorderLevel,
     nowIso(), JSON.stringify(input.images ?? []), input.sourceSupplier ?? "", input.sourceProductCode ?? "", input.sourceUrl ?? "", JSON.stringify(categoryPath)
   );
-  return db.prepare(`SELECT * FROM parts WHERE part_id = ?`).get(input.partId);
+  return getPart(input.partId);
 }
 
 export function updatePartClassification(
@@ -880,9 +867,8 @@ export function updatePartClassification(
   measurementSystem: string,
   nominalDiameter: string,
   nominalLength: string,
-  accuProductCode: string,
-  accuOrderQuantity: number,
-  categoryPath?: string[]
+  categoryPath?: string[],
+  description?: string
 ) {
   const previous=db.prepare("SELECT category,subcategory,category_path_json FROM parts WHERE part_id=?").get(partId) as {category:string;subcategory:string;category_path_json:string}|undefined;
   const path=categoryPath ?? (previous?.category===category && previous.subcategory===subcategory
@@ -890,7 +876,7 @@ export function updatePartClassification(
   const result = db.prepare(`
     UPDATE parts
     SET name = ?, category = ?, subcategory = ?, head_type = ?, measurement_system = ?,
-        nominal_diameter = ?, nominal_length = ?, accu_product_code = ?, accu_order_quantity = ?, category_path_json = ?
+        nominal_diameter = ?, nominal_length = ?, category_path_json = ?, description = COALESCE(?, description)
     WHERE part_id = ?
   `).run(
     name,
@@ -900,9 +886,8 @@ export function updatePartClassification(
     measurementSystem,
     nominalDiameter,
     nominalLength,
-    accuProductCode,
-    accuOrderQuantity,
     JSON.stringify(path),
+    description ?? null,
     partId
   );
   return Number(result.changes) > 0 ? getPart(partId) : undefined;
@@ -1135,7 +1120,7 @@ export function upsertOtaStatus(payload: JsonRecord) {
 }
 
 export function getPart(partId: string) {
-  return db.prepare(`SELECT * FROM parts WHERE part_id = ?`).get(partId) as
+  return db.prepare(`SELECT ${partFields.join(", ")} FROM parts WHERE part_id = ?`).get(partId) as
     | {
         part_id: string;
         name: string;

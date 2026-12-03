@@ -1,0 +1,12 @@
+export const shelfWidth: number;
+export const endClearance: number;
+export const usableWidth: number;
+export const shelvesPerBay: number;
+export const maxBays: number;
+export type BinSize = "small" | "medium" | "large";
+export const binSizes: Record<BinSize, { label: string; body: number; dock: number; colour: string }>;
+export type RackPosition = { binId: string; bay: number; shelf: number; offset: number; size: BinSize; colour: string };
+export type RackBinPosition = RackPosition & { takenOut?: true };
+export function bayName(bay: number): string;
+export function rackAddress(position: Pick<RackPosition, "bay" | "shelf" | "offset">): string;
+export function fitBin(size: BinSize, positions: Pick<RackPosition, "offset" | "size">[], previousOffset?: number): number | null;

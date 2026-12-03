@@ -1,7 +1,6 @@
 import { productSchema, trustedSupplierUrl, type Supplier, type SupplierProduct } from "./scan-parsers.js";
 
 const hosts: Record<Supplier, string[]> = {
-  Accu: ["accu.co.uk","www.accu.co.uk","accu-components.com","www.accu-components.com","accu.co","www.accu.co"],
   RS: ["uk.rs-online.com","rs-online.com","www.rs-online.com"],
   Farnell: ["uk.farnell.com","www.farnell.com","www.newark.com","au.element14.com"],
   DigiKey: ["www.digikey.com","www.digikey.co.uk"], Mouser: ["www.mouser.com","www.mouser.co.uk"]

@@ -16,7 +16,7 @@ const app=express();app.use(express.json());app.use('/connect',createCloudConnec
 app.use((error:Error,_req:express.Request,res:express.Response,_next:express.NextFunction)=>res.status(error instanceof IntakeError?error.status:500).json({error:error.message}));
 const server=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));
 const address=server.address();assert(address&&typeof address!=='string');const origin=`http://127.0.0.1:${address.port}`;
-const realFetch=globalThis.fetch;let approved=false,publicKey='',installationId='',grantSiteId='test-wall',grantSourceSiteId:string|null=null;
+const realFetch=globalThis.fetch;let paidCloudSync=true,approved=false,publicKey='',installationId='',grantSiteId='test-wall',grantSourceSiteId:string|null=null;
 const token='wall-secret-token-that-never-reaches-the-browser';const companyId=randomUUID();
 mock.method(globalThis,'fetch',async(input:Parameters<typeof fetch>[0],init?:RequestInit)=>{
   const url=String(input);if(!url.startsWith('https://portal.example.test'))return realFetch(input,init);
@@ -27,7 +27,8 @@ mock.method(globalThis,'fetch',async(input:Parameters<typeof fetch>[0],init?:Req
   }
   const path=url.split('/').at(-1),body=JSON.parse(String(init?.body ?? '{}'));
   let value;
-  if(path==='start'){publicKey=body.publicKey;installationId=body.installationId;assert(!('token' in body));value={token:'a'.repeat(43),code:'ABCDEFGH',sourceSiteId:body.sourceSiteId ?? null,expiresAt:new Date(Date.now()+600000).toISOString(),verificationUrl:'https://portal.example.test/#connect=ABCDEFGH'};}
+  if(path==='capabilities')value={paidCloudSync};
+  else if(path==='start'){publicKey=body.publicKey;installationId=body.installationId;assert(!('token' in body));value={token:'a'.repeat(43),code:'ABCDEFGH',sourceSiteId:body.sourceSiteId ?? null,expiresAt:new Date(Date.now()+600000).toISOString(),verificationUrl:'https://portal.example.test/#connect=ABCDEFGH'};}
   else if(path==='status')value=approved?{state:'approved',siteId:grantSiteId,companyId,companyName:'Test company',wallName:'Test wall',sourceSiteId:grantSourceSiteId,encryptedToken:publicEncrypt({key:publicKey,oaepHash:'sha256'},Buffer.from(token)).toString('base64')}:{state:'pending'};
   else value={ok:true};
   return new Response(JSON.stringify(value),{status:200,headers:{'Content-Type':'application/json'}});
@@ -37,6 +38,10 @@ async function request(path:string,body:unknown,requestOrigin=origin){const resp
 test('local device connection keeps secrets out of the browser and persists a private restart configuration',async()=>{
   assert.equal(cloudSyncState().available,false);
   assert.equal((await request('start',{},'https://untrusted.example')).status,403);
+  paidCloudSync=false;
+  assert.equal((await request('start',{})).status,503);
+  assert.equal(installationId,'');
+  paidCloudSync=true;
   const start=await request('start',{});assert.equal(start.status,200);assert.equal(start.value.state,'pending');assert(!('token' in start.value));assert(!('privateKey' in start.value));assert.match(installationId,/^[a-f0-9-]{36}$/);
   assert.equal((await request('status',{id:randomUUID()})).status,410);
   assert.equal((await request('status',{id:start.value.id})).value.state,'pending');
@@ -51,7 +56,7 @@ test('local device connection keeps secrets out of the browser and persists a pr
 
 
 test('switching walls preserves local stock and the backup key and reseeds inventory and goods-in history',async()=>{
-  createPart({partId:'retained-part',name:'Retained component',description:'',category:'Other',subcategory:'Other',headType:'Other',measurementSystem:'Metric',nominalDiameter:'M3',nominalLength:'10',accuProductCode:'',accuOrderQuantity:0,unitWeightGrams:1,reorderLevel:5});
+  createPart({partId:'retained-part',name:'Retained component',description:'',category:'Other',subcategory:'Other',headType:'Other',measurementSystem:'Metric',nominalDiameter:'M3',nominalLength:'10',unitWeightGrams:1,reorderLevel:5});
   audit('station_move_test',{});
   db.prepare("UPDATE sync_outbox SET synced_at=?").run(new Date().toISOString());
   const before=db.prepare('SELECT count(*) AS n FROM sync_outbox').get() as {n:number};

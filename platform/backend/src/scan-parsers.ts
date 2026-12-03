@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
-export const suppliers = ["Accu", "RS", "Farnell", "DigiKey", "Mouser"] as const;
+export const suppliers = ["RS", "Farnell", "DigiKey", "Mouser"] as const;
 export type Supplier = typeof suppliers[number];
 export const supplierSchema = z.enum(suppliers);
 export const productSchema = z.object({
@@ -17,7 +17,6 @@ export const productSchema = z.object({
 });
 export type SupplierProduct = z.infer<typeof productSchema>;
 const domains: Record<Supplier, string[]> = {
-  Accu: ["accu.co.uk", "accu-components.com", "accu.co"],
   RS: ["rs-online.com"], Farnell: ["farnell.com", "newark.com", "element14.com"],
   DigiKey: ["digikey.com", "digikey.co.uk"], Mouser: ["mouser.com", "mouser.co.uk"]
 };
@@ -54,9 +53,9 @@ export function parseScan(raw: string, symbology = "unknown"): ParsedScan {
       packageQuantity: z.number().int().positive().optional() }).parse(JSON.parse(value));
     return { ...label, partNumber: label.partNumber.toUpperCase(), symbology, parser: label.supplier + "Parser", confidence: "medium" };
   } catch { /* Untrusted label JSON is never sufficient for automatic creation. */ }
-  const prefixed = value.match(/^(ACCU|APC|RS|FARNELL|DIGIKEY|MOUSER)\s*:\s*([A-Za-z0-9][A-Za-z0-9._/+ -]{0,99})$/i);
+  const prefixed = value.match(/^(RS|FARNELL|DIGIKEY|MOUSER)\s*:\s*([A-Za-z0-9][A-Za-z0-9._/+ -]{0,99})$/i);
   if (prefixed) {
-    const supplier = prefixed[1]!.toUpperCase() === "APC" ? "Accu" : suppliers.find(name => name.toUpperCase() === prefixed[1]!.toUpperCase())!;
+    const supplier = suppliers.find(name => name.toUpperCase() === prefixed[1]!.toUpperCase())!;
     return { supplier, partNumber: prefixed[2]!.trim().toUpperCase(), symbology, parser: supplier + "Parser", confidence: "medium" };
   }
   try {
@@ -66,7 +65,7 @@ export function parseScan(raw: string, symbology = "unknown"): ParsedScan {
     if (supplier) {
       const segments = url.pathname.split("/").filter(Boolean);
       const code = url.searchParams.get("partNumber") || url.searchParams.get("sku") || url.searchParams.get("mpn") ||
-        (supplier === "Accu" ? segments.at(-1)?.match(/^\d+-(.+)$/)?.[1] : supplier === "Farnell" ? segments.at(-1) : supplier === "RS" ? segments.at(-1)?.replace(/-$/, "") : undefined);
+        (supplier === "Farnell" ? segments.at(-1) : supplier === "RS" ? segments.at(-1)?.replace(/-$/, "") : undefined);
       return { supplier, ...(code ? { partNumber: decodeURIComponent(code).toUpperCase().slice(0, 100) } : {}), url: url.href,
         symbology, parser: supplier + "Parser", confidence: "medium" };
     }
