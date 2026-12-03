@@ -79,9 +79,11 @@ and SHA-256 using the canonical bytes in `platform/shared/releases.js`.
 
 - Contributions enter through a pull request. Checks use hosted runners without
   publication credentials. Review code and run integration tests against disposable data.
-- Test a candidate on both boards and Linux AMD64/ARM64 installations. Include wrong-board
-  rejection, altered signature, oversized image, failed boot, power interruption,
-  database migration failure and recovery, bin discovery and offline behavior.
+- Test candidates on the E-Nano Integrated Controller Rev 0.2 and on Linux
+  AMD64/ARM64 installations. For any separately distributed legacy firmware, test it
+  on its matching hardware. Include wrong-board rejection, altered signature,
+  oversized image, failed boot, power interruption, database migration failure
+  and recovery, bin discovery and offline behavior.
 - Create a protected `vX.Y.Z-beta.N` tag for opt-in beta testing. Stable releases use
   `vX.Y.Z`; the workflow verifies the tag is on main's history.
 - Approve the release job. It validates code, builds each firmware variant, builds
