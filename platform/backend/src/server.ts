@@ -1,3 +1,7 @@
+import { downloadSettingsBackup } from "./settings-backup.js";
+import { settingsRestoreRouter } from "./settings-restore.js";
+import { communityRouter } from "./community.js";
+import { smartBinAiRouter } from "./smart-bin-ai.js";
 import { localAuthRouter } from './local-auth.js';
 import { releasesRouter } from "./releases.js";
 import { localAccess, localRequestGuard, validateLocalAccess, maintenanceMode } from "./local-access.js";
@@ -18,6 +22,7 @@ import {
   assignPart,
   clearBinAssignment,
   db,
+  restoreStatus,
   createPart,
   dashboard,
   getBinMeasurement,
@@ -42,6 +47,7 @@ import { firmwareManifest, validFirmwareSignature } from "./ota.js";
 
 export const api = express();
 const firmwareServer = express();
+const bootId = randomUUID();
 const firmwareDir = resolve(process.env.FIRMWARE_DIR ?? "./firmware");
 const frontendDir = resolve(process.env.FRONTEND_DIR ?? "./frontend/dist");
 const frontendIndex = resolve(frontendDir, "index.html");
@@ -53,7 +59,7 @@ api.get("/health/ready", (_request, response) => {
   try {
     db.prepare("SELECT 1").get();
     if (process.env.NODE_ENV === "production" && !existsSync(frontendIndex)) throw new Error("Frontend missing");
-    response.json({ ok: true, maintenance: maintenanceMode(), version: process.env.SMARTWALL_VERSION ?? "development" });
+    response.json({ ok: true, bootId, restoreStatus, maintenance: maintenanceMode(), version: process.env.SMARTWALL_VERSION ?? "development" });
   } catch { response.status(503).json({ ok: false }); }
 });
 api.use(localRequestGuard);
@@ -66,6 +72,11 @@ api.use("/api", (_request, response, next) => {
   response.setHeader("Cache-Control", "no-store");
   next();
 });
+
+api.use("/api/community", communityRouter());
+api.post("/api/settings/backup", downloadSettingsBackup);
+api.use("/api/settings/restore", settingsRestoreRouter());
+api.use("/api/smart-bin-ai", smartBinAiRouter());
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -87,8 +98,6 @@ const partClassificationSchema = z.object({
   measurementSystem: z.enum(measurementSystems),
   nominalDiameter: z.string().trim().min(1).max(40),
   nominalLength: z.string().trim().min(1).max(40),
-  accuProductCode: z.string().trim().max(100).default(""),
-  accuOrderQuantity: z.number().int().nonnegative().default(0)
 });
 const assignmentSchema = z.object({
   partId: z.string().trim().min(1).max(64),
@@ -210,10 +219,33 @@ api.get("/api/firmware", (_request, response) => response.json(listFirmware()));
 
 api.post("/api/parts", (request, response, next) => {
   try {
-    response.status(201).json(createPart(partSchema.parse(request.body)));
+    const part = createPart(partSchema.parse(request.body));
+    broadcast("parts", {});
+    response.status(201).json(part);
   } catch (error) {
     next(error);
   }
+});
+
+const partDetailsSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  category: z.string().trim().min(1).max(100).optional(),
+  categoryPath: categoryPathSchema.optional(),
+  description: z.string().trim().max(240)
+}).strict().refine(input => input.categoryPath || input.category, "Choose a category.");
+
+api.patch("/api/parts/:partId", async (request, response) => {
+  const { partId } = request.params;
+  const { name, category, categoryPath, description } = partDetailsSchema.parse(request.body);
+  const previous = getPart(partId);
+  if (!previous) return response.status(404).json({ error: "Part not found" });
+
+  const part = updatePartClassification(partId, name, categoryPath?.[0] ?? category ?? previous.category,
+    categoryPath ? categoryPath[1] ?? "Other" : previous.subcategory, previous.head_type,
+    previous.measurement_system, previous.nominal_diameter, previous.nominal_length, categoryPath, description);
+  broadcast("parts", { partId });
+  if (name !== previous.name || description !== previous.description) await syncPartLabels(partId);
+  response.json(part);
 });
 
 api.put("/api/parts/:partId/images", (request, response, next) => {
@@ -236,8 +268,6 @@ api.patch("/api/parts/:partId/classification", async (request, response, next) =
       measurementSystem,
       nominalDiameter,
       nominalLength,
-      accuProductCode,
-      accuOrderQuantity,
       categoryPath
     } = partClassificationSchema.parse(request.body);
     const previousPart = getPart(request.params.partId) as { name?: string } | undefined;
@@ -250,8 +280,6 @@ api.patch("/api/parts/:partId/classification", async (request, response, next) =
       measurementSystem,
       nominalDiameter,
       nominalLength,
-      accuProductCode,
-      accuOrderQuantity,
       categoryPath
     );
     if (!part) return response.status(404).json({ error: "Part not found" });

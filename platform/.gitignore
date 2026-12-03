@@ -19,3 +19,5 @@ data/*.log
 
 data/cloud-connection.json
 data/cloud-connection.json.*.tmp
+
+.restore-*/

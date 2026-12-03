@@ -7,11 +7,11 @@ function feed(burst: ScannerBurst, text: string, start=0, gap=8) {
 }
 test("a keyboard scanner submits an Enter or Tab burst exactly once",()=>{
  const burst=new ScannerBurst();
- feed(burst,"ACCU:ABC-42");assert.equal(burst.push("Enter",100),"ACCU:ABC-42");assert.equal(burst.flush(300),null);
+ feed(burst,"RS:ABC-42");assert.equal(burst.push("Enter",100),"RS:ABC-42");assert.equal(burst.flush(300),null);
  feed(burst,"4006381333931",400);assert.equal(burst.push("Tab",550),"4006381333931");
 });
 test("suffix-free scans wait for the burst to finish and preserve QR punctuation",()=>{
- const burst=new ScannerBurst();const raw='{"supplier":"Accu","partNumber":"ABC-42"}';const last=feed(burst,raw);
+ const burst=new ScannerBurst();const raw='{"supplier":"RS","partNumber":"ABC-42"}';const last=feed(burst,raw);
  assert.equal(burst.flush(last+90),null);assert.equal(burst.flush(last+320),raw);assert.equal(burst.flush(last+640),null);
 });
 test("ordinary typing, pauses, short shortcuts and navigation do not become scans",()=>{

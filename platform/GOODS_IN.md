@@ -1,16 +1,8 @@
 # Goods in: barcode and QR intake
 
-Use **Goods in** in the local physical wall frontend. A USB scanner configured
-as a keyboard is detected automatically while the local browser window is active.
-A fast scan opens Goods in from any screen. Enter/Tab suffixes are supported;
-suffix-free bursts of at least six characters submit after a short pause.
-Other form fields are excluded from global automatic detection. The Goods in
-scan field also resolves typed or pasted text after a 700 ms pause, irrespective
-of scanner speed, and accepts Enter or Tab. Keep that field focused if your
-scanner is not recognized globally.
-You can also type or paste a code and select Resolve scan.
-The online company portal has separate, read-only Goods in, Supplier items and
-Scan audit views; physical bin commands run at the local station.
+Open **Goods in** to receive stock into an online smart bin. Scan a barcode
+or QR code, paste a product code, or select a catalogue component manually.
+External clients can use the same workflow through the local API.
 
 1. Scan the product label. Existing mappings resolve immediately. A mapped
    component with exactly one assigned online bin automatically starts guided
@@ -18,7 +10,7 @@ Scan audit views; physical bin commands run at the local station.
    Multiple assigned bins or an unassigned component require choosing a bin.
    Unknown codes show **New code detected — please map this product**. Known supplier
    codes, product URLs, structured supplier JSON and checksum-valid GTINs are
-   recognized. Accu, RS, Farnell, DigiKey and Mouser have parser support.
+   recognized. RS, Farnell, DigiKey and Mouser have parser support.
 2. A verified catalogue match can create a component automatically. Recognized
    official product URLs can also resolve using an unambiguous Product JSON-LD
    record with a matching SKU. Unsupported, protected or ambiguous pages fall
@@ -42,7 +34,7 @@ The advanced catalogue import accepts a JSON array and requires explicit
 verification. Example (replace example metadata with checked supplier data):
 
 ```json
-[{"supplier":"Accu","partNumber":"HSH-M5-20-A2","name":"M5 screw","packageQuantity":20,"gtins":[]}]
+[{"supplier":"Farnell","partNumber":"HSH-M5-20-A2","name":"M5 screw","packageQuantity":20,"gtins":[]}]
 ```
 
 Scanning and learned mappings work locally without internet access. Receipts,

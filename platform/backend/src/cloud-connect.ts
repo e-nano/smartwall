@@ -26,6 +26,11 @@ export function createCloudConnectRouter(){
     pending=null;
     const target=cloudConnectionTarget();
     if(new URL(target.apiUrl).protocol!=='https:') throw new IntakeError(400,'The online portal must use HTTPS');
+    const capabilities = await fetch(`${target.apiUrl}/api/portal/connections/device/capabilities`, { signal: AbortSignal.timeout(10000) });
+    const support = await capabilities.json().catch(() => null) as { paidCloudSync?: boolean } | null;
+    if (!capabilities.ok || support?.paidCloudSync !== true) {
+      throw new IntakeError(503, "Paid cloud sync activation is not yet available on this portal.");
+    }
     let installationId=getAppSetting('cloud_sync_installation_id');
     if(!installationId){installationId=randomUUID();setAppSetting('cloud_sync_installation_id',installationId);}
     const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048,publicKeyEncoding:{type:'spki',format:'pem'},privateKeyEncoding:{type:'pkcs8',format:'pem'}});

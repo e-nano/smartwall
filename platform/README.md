@@ -23,7 +23,56 @@ receives changes over server-sent events.
 The operator API and UI intentionally bind only to the local computer. Firmware
 bytes are exposed to bins through short-lived, HMAC-signed URLs. MQTT accepts
 local bins without credentials by default so commissioning only requires Wi-Fi.
-**Updates → Automatic bin connection** can require credentials when needed.
+**Settings → Bin connection settings** can require credentials when needed.
+
+## Community workflow
+
+On first sign-in, the setup wizard names the Wall, sets the number of standard
+rack bays, and walks through discovering, placing and calibrating the first
+smart bin. Follow the e-ink Wi-Fi QR code to bring that bin onto the Wall’s LAN.
+Choose **Add virtual bin** in setup to reserve a shelf position before
+the hardware arrives. Select that position later in Live Wall to link an
+unplaced online smart bin. Start setup again from **Settings → Open setup wizard**.
+
+Each bay has eight evenly spaced 700 mm shelves. The Small, Medium and Large
+e-bin bodies are 100, 150 and 200 mm and use 110, 160 and 210 mm dock widths.
+**Live Wall** offers a rotatable 3D rack and a Front view. Drag to rotate or pan,
+and use the zoom controls for a close-up. **Find bin** turns the 3D view toward a
+position. **Zoom to bin** zooms in when needed. Clicking a bin opens its controls
+alongside the rack.
+
+The rack mirrors live smart-bin counts and shows amber Find, blue Pick and green
+Restock lights. Stable changes detected by a smart bin animate the movement of
+pieces. A virtual bin can simulate picks and restocks. Simulated quantities
+appear alongside physical stock with their own labels and are excluded from
+order suggestions.
+
+Use **Take out for use** to reserve a bin's slot while working with its contents.
+**Return to rack** puts it back at the same address. **Delete virtual bin** clears
+the virtual bin and its simulated contents. Removing a physical bin's rack
+position leaves the device and its component in inventory. Vacated positions
+leave reusable empty docks. The last segment of a rack address identifies the
+10 mm mounting position from the start of the usable shelf.
+
+In **Components**, choose **Assign** on a catalogue entry and select an available
+bin. The catalogue supports categories, subcategories and nested subtypes.
+
+In **Stock**, set a reorder threshold and target. **Orders** suggests the
+number of pieces needed to reach that target once the combined live count
+reaches the threshold. Components with unavailable counts are held out of
+automatic suggestions. Review quantities before downloading the order CSV.
+
+Under **Settings → Smart bin AI**, add an OpenAI API key to identify a
+component from a photo while assigning it to a bin. The selected photo is sent
+only when you choose **Identify**. Edit the suggested details and explicitly
+assign the component to save. AI is optional. A station administrator can also
+set `OPENAI_API_KEY_FILE` and `PRODUCT_ASSISTANT_MODEL`.
+
+**Settings → Backup and restore** downloads or restores an encrypted local
+database with the smart rack, inventory, reorder targets and history. Keep the
+recovery key separately. Restore previews the counts before restarting and
+keeps the destination sign-in. Files stored outside SQLite, including AI keys
+and uploaded firmware binaries, remain on the original machine.
 
 ## Local setup
 
@@ -57,31 +106,19 @@ local bins without credentials by default so commissioning only requires Wi-Fi.
    the wall is configured to require credentials.
 
 
-## Operator workflow
+## Stock measurement
 
-- Create a component with its ID, name and reorder level. Its individual weight
-  is learned during the first bin fill instead of being entered manually.
-- To teach that weight, tare an empty bin, add a known number of pieces, and wait
-  until its measurement is stable. Select the new component on the Bins screen,
-  enter the number of pieces and assign it. The platform divides the stable net
-  weight by the piece count, saves the resulting unit weight, and sends the label
-  and initial quantity to the bin. Using more pieces produces a more accurate
-  unit weight.
-- Future bins assigned to that component reuse the learned unit weight and do not
-  ask for a piece count. Use **Change** on an assigned bin to select a different
-  component.
-- To prepare a bin for another component, physically remove its contents and use
-  **Empty** on the Bins page. This clears the bin assignment and quantity but
-  preserves the component and its learned unit weight in the catalog.
-- To correct an existing component weight, place a known total number of pieces
-  in its assigned bin, wait for a stable reading, choose **Relearn weight**, enter
-  the total piece count and confirm. The updated weight is reused by every bin
-  assigned to that component.
-- Use Find, Pick or Restock to illuminate the chosen physical bin.
-- Stable measured quantity changes appear as observed pick/restock events.
-- Build firmware using the board-specific scripts. Builds remain outside the rollout inbox.
-- Upload a matching signed `.json` manifest and `.bin` in Updates, or import an official release.
-- Deploy to selected compatible bins or all compatible online bins. Unknown hardware is blocked.
+- In Live Wall, select a discovered bin. Under **Bin contents**, choose an
+  existing component or enter a new name and category. For a new component,
+  add a counted sample after taring the empty bin and wait for the reading to
+  settle. The Wall learns the unit weight from the sample.
+- When you choose an existing component, the bin reuses its learned unit
+  weight. Choose **Relearn piece weight** for the current component if it
+  needs a new sample.
+- Use **Flash bin light** to locate the physical bin.
+- **Settings → Software updates** can import approved signed firmware and
+  install it on compatible online bins. The firmware API also accepts signed
+  imports by manifest. See the deployment and API guides.
 
 ## OTA safety
 
@@ -111,28 +148,17 @@ stable inventory events and firmware metadata are mirrored.
 The local health and dashboard APIs expose cloud synchronization state. A
 direct status response is available from `/api/sync/status`.
 
-The cloud button in the local header opens the synchronization panel. When the
-environment capability and credentials are valid, synchronization defaults to
-on and the choice is persisted in SQLite. Operators can pause transmission
-without losing queued changes, resume it with an explicit data-transfer
-confirmation, or select **Sync now**. The panel shows queued changes, last
-successful synchronization, last encrypted backup, and any current error.
+In **Settings → Cloud sync**, **Register for cloud sync** opens the e-wall Online
+registration page. Cloud sync is a paid service. The hosted workspace requires
+activation, and new Community stations can pair when the hosted portal exposes
+the paid-access gate. Advanced installations can configure the client through
+the deployment environment or API.
 
 The worker can also create a consistent SQLite snapshot with `VACUUM INTO`,
 encrypt it locally with AES-256-GCM, and upload only the encrypted bytes to a
 private hosted backup storage. The cloud service never receives the decryption
 key. Keep a recovery copy of `CLOUD_BACKUP_ENCRYPTION_KEY` outside the local
 computer.
-
-Cloud synchronization is disabled until the wall is configured. Open
-**Cloud sync → Connect this wall** on the local station to connect to
-[e-wall Online](https://smartwall.e-nano.io).
-Sign in in the separate online tab as a company administrator, check the code,
-and approve a named wall. Settings are saved automatically and synchronization
-starts immediately. Private settings and the backup key are retained in
-`data/cloud-connection.json` (`0600`) across restarts; keep a secure recovery copy.
-The online portal also allows administrators to delete walls and revoke their
-connection while preserving local stock and archived online history.
 
 Advanced installations can still configure these private values in `platform/.env`:
 
@@ -173,25 +199,20 @@ integration. Its frontend, server and infrastructure remain private. This packag
 contains the local software and the integration client only. Developers may build
 a compatible alternative and configure its HTTPS endpoint in the local station.
 
-## Goods-in barcode and QR intake
+## Goods in
 
-The local **Goods in** screen resolves scans, learns confirmed identifiers, guides
-restocking and records receipts using existing ELEGOO commands. The separate
-online portal displays receipts, supplier identities and scan audit history.
-Verified mappings synchronize between walls within the same company; scale
-calibration remains local. See [workflow and supported resolution](GOODS_IN.md).
+In **Goods in**, scan a product label or select a catalogue component. The
+station recommends a suitable empty bin when available. For a smart bin, follow
+the guided light and check the receipt once the weight settles. For the first
+fill, start with an empty, tared bin and confirm how many pieces you added.
+For a virtual bin, enter a piece count and record a simulated receipt.
 
-## MCP and remote catalogue integration
+## Optional integration APIs
 
-The cloud MCP endpoint authenticates each user and scopes access to a selected company and walls.
-An outbound local station worker handles authorized Find/Pick/Restock and component/image changes.
-In **Cloud sync → Remote access**, enable the desired actions on the physical station. Both defaults
-are off; pausing cloud sync also pauses remote commands. Local operation remains authoritative.
-
-The local component catalogue accepts custom categories and arbitrarily nested types/subtypes, supplier references and
-up to four PNG/JPEG/WebP images (512 KiB total). Categories appear in suggestions after saving a
-component. Use **Add nested subtype** in the create/classification forms to add further levels. Use **Images** on an existing component to replace/remove attachments. The online
-portal's **Add components** page queues the same changes to an online, enabled station.
+External clients can use the [barcode intake API](GOODS_IN.md).
+Compatible hosted integrations can use the authenticated remote
+catalogue and guidance APIs when enabled. The Community setup wizard and
+smart-bin photo identification run without a hosted Wall account.
 
 Open [Connect with AI](https://smartwall.e-nano.io/mcp-connect.html) in the hosted
 portal for ChatGPT connection instructions. The service endpoint is

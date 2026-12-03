@@ -26,18 +26,34 @@ See [public/private source separation](docs/RELEASING.md#public-and-private-sour
 
 PlatformIO firmware for both the manufactured **e-bin Integrated Controller Rev 0.2** and the original **ELEGOO ESP32 DevKit** prototype. The two targets share the application code but retain their own processor, GPIO and LED configuration.
 
-## Current development status — 13 November 2026
+## Community edition
 
-- The local Docker application uses the **e-wall** branding. Deployment checks
-  verified the login screen, existing inventory/account preservation, MQTT
-  reconnection and synchronization with the optional hosted service.
-- **e-bin 0.3.13** compiled successfully for both ESP32-S3 integrated Rev 0.2 and
-  ESP32 DevKit. These are development candidates, not approved signed OTA releases.
-- Validation passed: 33 local integration tests, 17 deployment tests, TypeScript
-  checks, and GitHub CI for the platform and both firmware targets.
-- To evaluate the current software, follow the [Docker source trial](docs/DEPLOYMENT.md#source-trial-available-now).
-  Official downloadable Docker/firmware releases still require the licence,
-  signing and release-approval setup described in [Releasing](docs/RELEASING.md).
+Run a local e-wall for smart-bin inventory with a browser, SQLite and LAN MQTT.
+See the [Community workflow](platform/README.md#community-workflow) for setup and
+daily use.
+
+- **Setup wizard** brings a new e-bin online and guides placement, tare and
+  calibration. Virtual bins let you try the workflow before connecting hardware.
+- **Live Wall** shows the rack in interactive 3D or from the front. Rotate, pan,
+  find or zoom to a bin, and use its controls alongside the rack. Detected smart-bin
+  picks and restocks animate on the rack. Virtual stock movements animate too.
+- **Bin placement** lets you reserve a rack position while its bin is out for use,
+  then return the bin with its component and count.
+- **Components and Goods in** support nested classifications, direct assignment
+  to available bins and receiving from a scan or catalogue selection. Goods in
+  recommends a suitable empty bin and records receipts.
+- **Stock and Orders** show live stock and clearly labelled simulated quantities.
+  Reorder targets use physical smart-bin counts and export to a generic CSV.
+- **Settings** includes optional photo identification, local encrypted backup
+  and restore, and registration for paid [e-wall Online](https://smartwall.e-nano.io/#signup)
+  cloud sync. New stations can pair when the hosted access gate is available.
+
+## Source trial status
+
+The [Docker source trial](docs/DEPLOYMENT.md#source-trial-available-now) runs locally.
+Firmware source is version **0.3.13** for the Integrated Rev 0.2 ESP32-S3 and
+ESP32 DevKit targets. See [release requirements](docs/RELEASING.md) for the
+licence, signing and approvals needed for official Docker and firmware downloads.
 
 ## Implemented prototype behavior
 

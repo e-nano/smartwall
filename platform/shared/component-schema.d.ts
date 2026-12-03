@@ -6,8 +6,8 @@ export const categoryPathSchema: z.ZodType<string[]>;
 export type ComponentInput = {
   partId: string; name: string; description: string; category: string; subcategory: string; categoryPath: string[];
   headType: string; measurementSystem: "Metric" | "Imperial" | "Not applicable";
-  nominalDiameter: string; nominalLength: string; accuProductCode: string;
-  accuOrderQuantity: number; reorderLevel: number; images: string[]; unitWeightGrams?: number;
+  nominalDiameter: string; nominalLength: string;
+  reorderLevel: number; images: string[]; unitWeightGrams?: number;
   sourceSupplier: string; sourceProductCode: string; sourceUrl: string;
 };
 export const componentSchema: z.ZodType<ComponentInput>;

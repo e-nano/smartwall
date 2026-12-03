@@ -18,6 +18,7 @@ export type Bin = {
   part_nominal_diameter: string | null;
   part_nominal_length: string | null;
   net_weight_grams: number | null;
+  telemetry_json?: string | null;
   estimated_quantity: number | null;
   measurement_stable: number;
   measurement_noise_counts: number | null;
@@ -36,8 +37,6 @@ export type Part = {
   measurement_system: string;
   nominal_diameter: string;
   nominal_length: string;
-  accu_product_code: string;
-  accu_order_quantity: number;
   unit_weight_grams: number;
   weight_calibrated: number;
   weight_calibrated_at: string | null;
@@ -103,6 +102,7 @@ export type AutomaticDeployment = {
 };
 
 export type CloudSyncState = {
+  registrationUrl?: string;
   available: boolean;
   masterEnabled: boolean;
   enabled: boolean;

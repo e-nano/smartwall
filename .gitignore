@@ -23,3 +23,5 @@ __pycache__/
 /platform/deploy/configure-invitation-email.py
 /assets/
 /public-export/
+
+.restore-*/

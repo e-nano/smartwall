@@ -3,11 +3,16 @@ import { Router } from "express";
 import { z } from "zod";
 import { db, assignPart } from "./db.js";
 import { broadcast } from "./events.js";
+import { recordRackMovement, showRackActivity } from "./rack-activity.js";
 import { sendBinCommand, syncPartLabels } from "./mqtt.js";
 import { cancelIntake, catalogue, confirmationPlan, finishConfirmation, getIntake, importCatalogue, IntakeError, listIntakes,
-  mapScan, observeIntakes, part, prepareIntake, resolveScan, saveIntake, scanIdentifiers, supplierItems } from "./goods-in.js";
+  mapScan, observeIntakes, part, prepareIntake, receiveVirtualIntake, resolveScan, saveIntake, scanIdentifiers, supplierItems } from "./goods-in.js";
 
 const scanSchema = z.object({ raw: z.string().min(1).max(2048).refine(value => value.trim().length > 0, "Scan a product identifier"), symbology: z.string().max(30).default("unknown") });
+const intakeSchema = z.object({
+  raw: scanSchema.shape.raw.nullable(), requestKey: z.string().uuid(), partId: z.string().min(1).max(100), binId: z.string().min(1).max(100)
+});
+
 export function createGoodsInRouter(command = sendBinCommand, updateLabels = syncPartLabels) {
   const router = Router();
   const acknowledged = async (commandId: string) => {
@@ -40,7 +45,7 @@ export function createGoodsInRouter(command = sendBinCommand, updateLabels = syn
   });
   router.post("/catalogue", (request, response) => { response.json(importCatalogue(request.body)); broadcast("goods-in", {}); });
   router.post("/intakes", async (request, response) => {
-    const input = scanSchema.extend({ requestKey: z.string().uuid(), partId: z.string().min(1).max(100), binId: z.string().min(1).max(100) }).parse(request.body);
+    const input = intakeSchema.parse(request.body);
     const prepared = prepareIntake(input);
     if (prepared.duplicate) return response.json(prepared.intake);
     const intake = prepared.intake;
@@ -59,6 +64,17 @@ export function createGoodsInRouter(command = sendBinCommand, updateLabels = syn
       intake.state = "failed"; intake.message = error instanceof Error ? error.message : "Bin command failed"; saveIntake(intake);
       throw error;
     } finally { broadcast("goods-in", {}); }
+  });
+  router.post("/virtual-intakes", (request, response) => {
+    const input = intakeSchema.extend({ quantity: z.number().int().min(1).max(1_000_000) }).parse(request.body);
+    const { intake, duplicate } = receiveVirtualIntake(input);
+    if (!duplicate) {
+      showRackActivity("virtual", input.binId, "restock", 4200);
+      recordRackMovement("virtual", input.binId, input.quantity);
+      broadcast("community", {});
+      broadcast("goods-in", {});
+    }
+    response.status(duplicate ? 200 : 201).json(intake);
   });
   router.post("/intakes/:id/confirm", async (request, response) => {
     const { count } = z.object({ count: z.number().int().positive().max(10000000) }).parse(request.body);

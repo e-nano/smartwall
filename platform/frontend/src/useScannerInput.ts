@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { ScannerBurst } from "./scanner-input";
-export function useScannerInput(onScan: (raw: string) => void) {
+export function useScannerInput(onScan: (raw: string) => void, enabled = true) {
   useEffect(() => {
+    if (!enabled) return;
     const burst = new ScannerBurst();
     let timer: number | undefined;
     let previousTarget: EventTarget | null = null;
@@ -28,5 +29,5 @@ export function useScannerInput(onScan: (raw: string) => void) {
     window.addEventListener("keydown", listener, true);
     window.addEventListener("blur", reset);
     return () => { reset(); window.removeEventListener("keydown", listener, true); window.removeEventListener("blur", reset); };
-  }, [onScan]);
+  }, [onScan, enabled]);
 }
