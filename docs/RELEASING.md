@@ -3,9 +3,8 @@
 Public source contributions and official releases have separate approval steps.
 Development builds never become updates merely because a contributor builds or merges code.
 The community source repository is `e-nano/smartwall`. The internal development
-workspace retains its private GitLab origin. The public repository currently has
-no open-source licence; licence selection and official release approvals remain
-pending. Source visibility alone does not grant an open-source licence.
+workspace retains its private GitLab origin. The public Community software uses
+[AGPL-3.0-only](../LICENSE). Signed releases still require maintainer approval.
 
 ## Public and private source
 
@@ -48,10 +47,10 @@ Changes to the allowlist require the same maintainer review as release workflows
 
 ## Owner setup before enabling publication
 
-1. Choose the licence and add its complete text as `LICENSE`. Review the repository
-   export for credentials, customer data and private infrastructure files. The
-   audit is a limited source check, not a full credential review. Publish a clean
-   export with fresh history; never make the mixed working repository public.
+1. Keep the full Community licence in `LICENSE`. Preserve third-party notices and
+   provide the corresponding source for each distributed firmware and Docker build.
+   Review the public export for credentials, customer data and private infrastructure
+   files. Publish only from the dedicated Community repository.
 2. Maintain `e-nano/smartwall` from the reviewed export with `main` as its default branch. Enable issues,
    discussions and private vulnerability reporting. Keep the existing private
    GitLab origin separate.

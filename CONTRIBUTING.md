@@ -18,5 +18,5 @@ Official releases require separate maintainer approval as described in
 [RELEASING.md](docs/RELEASING.md). Include migration and recovery considerations for
 persistent-data changes, and adversarial tests for authentication/update changes.
 
-The owner must choose and add `LICENSE` before the first official release. Until then,
-this preparation does not grant a new open-source licence to existing material.
+Submit contributions under the [Community licence](LICENSE) (AGPL-3.0-only).
+Preserve applicable copyright and licence notices when incorporating third-party code.

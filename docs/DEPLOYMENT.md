@@ -12,11 +12,9 @@ first login, bin setup, daily operation and optional online/ChatGPT connections.
 The public repository contains the local software and bin firmware. e-wall
 Online is hosted by E-Nano and is not included in the Docker installation.
 
-The source is available today. There is **no approved signed release yet**; the
-official installer below needs published release assets and a verified publisher
-key. Licence selection is still pending. Source availability does not grant an
-open-source licence. Maintainers and authorized evaluators can use the source
-trial below; check the repository's licence status before reuse or redistribution.
+Build the Community source under the [AGPL-3.0-only licence](../LICENSE).
+There is **no approved signed release yet**. The official installer requires
+published release assets and a verified publisher key.
 
 ## Source trial (available now)
 

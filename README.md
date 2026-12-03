@@ -19,10 +19,20 @@ software works without an online account. Developers may implement their own
 compatible service using the local integration code.
 
 The community source repository is [e-nano/smartwall](https://github.com/e-nano/smartwall).
-An open-source licence has not yet been selected; publishing the source does not
-grant an open-source licence. Official Docker/firmware releases remain disabled
-until licensing and release approval settings are completed.
-See [public/private source separation](docs/RELEASING.md#public-and-private-source).
+## Licence
+
+The original Community software in this repository is licensed under the
+[GNU Affero General Public License, version 3 only](LICENSE) (AGPL-3.0-only).
+This covers the local frontend and backend, e-bin firmware and deployment and
+update tools. Third-party components retain their own licences and notices.
+The software licence grants no rights to E-Nano trademarks or logos.
+
+You can self-host Community, including for business use. If users interact
+with your modified version over a network, offer those users its corresponding
+source under the AGPL. See [public and private source](docs/RELEASING.md#public-and-private-source)
+for the scope of the Community repository and the separately offered hosted service.
+
+Official Docker and firmware releases require separate signing and release approval.
 
 PlatformIO firmware for both the manufactured **e-bin Integrated Controller Rev 0.2** and the original **ELEGOO ESP32 DevKit** prototype. The two targets share the application code but retain their own processor, GPIO and LED configuration.
 
@@ -53,7 +63,7 @@ daily use.
 The [Docker source trial](docs/DEPLOYMENT.md#source-trial-available-now) runs locally.
 Firmware source is version **0.3.13** for the Integrated Rev 0.2 ESP32-S3 and
 ESP32 DevKit targets. See [release requirements](docs/RELEASING.md) for the
-licence, signing and approvals needed for official Docker and firmware downloads.
+signing and approvals needed for official Docker and firmware downloads.
 
 ## Implemented prototype behavior
 
