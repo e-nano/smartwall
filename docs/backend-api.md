@@ -155,7 +155,7 @@ wait for the new firmware version in status/telemetry, and only then continue in
 batches. Do not start every download simultaneously on a constrained server or
 Wi-Fi network.
 
-Generate the digest with:
+For a Rev 0.2 build, generate the digest with:
 
 ```sh
 sha256sum .pio/build/smartbin_integrated_rev02/firmware.bin
