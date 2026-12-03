@@ -158,7 +158,7 @@ Wi-Fi network.
 Generate the digest with:
 
 ```sh
-sha256sum .pio/build/elegoo_esp32/firmware.bin
+sha256sum .pio/build/smartbin_integrated_rev02/firmware.bin
 ```
 
 ## Security boundary

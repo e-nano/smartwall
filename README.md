@@ -34,7 +34,7 @@ for the scope of the Community repository and the separately offered hosted serv
 
 Official Docker and firmware releases require separate signing and release approval.
 
-PlatformIO firmware for both the manufactured **e-bin Integrated Controller Rev 0.2** and the original **ELEGOO ESP32 DevKit** prototype. The two targets share the application code but retain their own processor, GPIO and LED configuration.
+The production e-bin uses the **e-bin Integrated Controller Rev 0.2**, a custom PCB designed and built by E-Nano around the ESP32-S3-WROOM-1 module. Its PlatformIO target is `smartbin_integrated_rev02`.
 
 ## Community edition
 
@@ -61,11 +61,11 @@ daily use.
 ## Source trial status
 
 The [Docker source trial](docs/DEPLOYMENT.md#source-trial-available-now) runs locally.
-Firmware source is version **0.3.13** for the Integrated Rev 0.2 ESP32-S3 and
-ESP32 DevKit targets. See [release requirements](docs/RELEASING.md) for the
+The firmware source for the E-Nano Integrated Controller Rev 0.2 is version
+**0.3.13**. See [release requirements](docs/RELEASING.md) for the
 signing and approvals needed for official Docker and firmware downloads.
 
-## Implemented prototype behavior
+## e-bin firmware behavior
 
 - Stable Bin ID derived from the ESP32 eFuse MAC and persisted in NVS.
 - HX711 acquisition, filtered weight, stable-sample tare, calibration and persisted tare/scale.
@@ -110,23 +110,6 @@ For the initial USB installation on the integrated ESP32-S3 board, use:
 ```sh
 pio run --environment smartbin_integrated_rev02 --target upload
 ```
-
-For the original ESP32 DevKit, use:
-
-```sh
-pio run --environment elegoo_esp32 --target upload
-```
-
-To create a clearly labelled DevKit OTA image without adding it to the automatic
-S3 rollout inbox, run:
-
-```sh
-./scripts/compile-devkit-firmware.sh
-```
-
-The result is stored under `platform/firmware/devkit/`. Keeping board-specific
-images separate prevents an ESP32 image from being offered to an ESP32-S3 (or
-the reverse).
 
 After the bin is commissioned on Wi-Fi and MQTT, build releases through the
 versioned release script from the project root:

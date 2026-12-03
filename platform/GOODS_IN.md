@@ -47,8 +47,8 @@ catalogue. Local audit actor `operator_station` reflects the current station
 workflow; it is separate from online user login.
 
 The online portal presents recent receipt/audit history and all synchronized
-supplier metadata. The database retains the complete history. ELEGOO firmware
-is unchanged; this workflow reuses its existing label and find commands.
+supplier metadata. The database retains the complete history. This workflow
+reuses the bin firmware’s existing label and find commands.
 
 Local validation uses isolated SQLite databases:
 
