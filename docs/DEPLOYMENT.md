@@ -206,7 +206,8 @@ integration, not E-Nano's server implementation or hosting deployment.
 ## Validation boundary
 
 Development checks cover container definitions, type checks, software recovery,
-signed artifacts and firmware builds for the production controller and the legacy
-prototype target. A full Docker
+signed artifacts and firmware builds for the Rev 0.2 integrated controller and the
+legacy prototype target. The working custom v0.4 board still needs public firmware
+validation. A full Docker
 startup, AMD64/ARM64 deployment, real HTTPS setup, physical OTA/power-cut validation
 and release-environment approvals must also pass before the first stable publication.

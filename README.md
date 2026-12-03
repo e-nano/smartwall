@@ -34,7 +34,7 @@ for the scope of the Community repository and the separately offered hosted serv
 
 Official Docker and firmware releases require separate signing and release approval.
 
-The production e-bin uses the **e-bin Integrated Controller Rev 0.2**, a custom PCB designed and built by E-Nano around the ESP32-S3-WROOM-1 module. Its PlatformIO target is `smartbin_integrated_rev02`.
+The working e-bin hardware uses E-Nano’s **custom v0.4 integrated controller PCB**, built around the ESP32-S3-WROOM-1 module. The public PlatformIO configuration still uses `smartbin_integrated_rev02` for the earlier Rev 0.2 board. Public firmware support for v0.4 is pending validation.
 
 ## Community edition
 
@@ -80,7 +80,7 @@ signing and approvals needed for official Docker and firmware downloads.
 
 The local React/TypeScript operator platform is in [platform](platform/README.md). Its device-facing MQTT contract is documented in [docs/backend-api.md](docs/backend-api.md).
 
-## Integrated board pinout
+## Integrated board pinout (Rev 0.2)
 
 These GPIOs come from the e-bin Rev 0.2 KiCad schematic and the ESP32-S3-WROOM-1 module pin table:
 
@@ -103,9 +103,9 @@ The selected display driver is `GxEPD2_154_D67` (200 × 200) for the raw Wavesha
 
 > Rev 0.2 bring-up note: the manufactured D2/D3 Schottky diodes must have the corrected physical orientation established during bench rework. Firmware cannot compensate for a reversed power-path diode.
 
-## Build and upload
+## Build and upload (Rev 0.2)
 
-For the initial USB installation on the integrated ESP32-S3 board, use:
+For the initial USB installation on an e-bin Integrated Controller Rev 0.2, use:
 
 ```sh
 pio run --environment smartbin_integrated_rev02 --target upload
